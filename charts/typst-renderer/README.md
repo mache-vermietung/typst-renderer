@@ -59,6 +59,33 @@ otel:
   endpoint: http://alloy.monitoring:4318
 ```
 
+## Packages and fonts
+
+The image ships empty `/packages` and `/fonts` directories (see "Packages, plugins and fonts" in the
+[repository README](../../README.md#packages-plugins-and-fonts), including how to wrap WebAssembly
+plugins as packages). Either set `image.repository` to a derived image or mount the content at
+runtime, e.g. as [image volumes](https://kubernetes.io/docs/concepts/storage/volumes/#image) (content
+at the image root, the mount replaces the whole directory):
+
+```yaml
+extraVolumes:
+  - name: packages
+    image:
+      reference: registry.example.com/typst-packages:1.0.0
+      pullPolicy: IfNotPresent
+  - name: fonts
+    image:
+      reference: registry.example.com/typst-fonts:1.0.0
+      pullPolicy: IfNotPresent
+extraVolumeMounts:
+  - {name: packages, mountPath: /packages, readOnly: true}
+  - {name: fonts, mountPath: /fonts, readOnly: true}
+```
+
+A pod whose image volume cannot be pulled does not start, so push the content images before
+referencing them. Use immutable tags (or digests): with `IfNotPresent` a node that already has a tag
+does not pick up a re-pushed image.
+
 ## Values
 
 | Key | Default | Description |
@@ -80,7 +107,7 @@ otel:
 | `otel.serviceName` | `""` | `OTEL_SERVICE_NAME`; empty = release full name |
 | `env` | `{}` | Additional plain environment variables |
 | `extraEnv` | `[]` | Additional `EnvVar` objects |
-| `extraVolumes`, `extraVolumeMounts` | `[]` | E.g. packages or fonts mounted at runtime |
+| `extraVolumes`, `extraVolumeMounts` | `[]` | E.g. packages or fonts mounted at runtime (see "Packages and fonts") |
 | `tmpSizeLimit` | `256Mi` | Size of the in-memory `/tmp` |
 | `probes.readinessService` | `renderer.v1.RendererService` | Health service checked by the readiness probe |
 | `resources` | requests `100m`/`512Mi`, limit `512Mi` | No CPU limit; memory request = limit |
