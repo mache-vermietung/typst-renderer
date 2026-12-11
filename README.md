@@ -96,17 +96,60 @@ the binary probes itself: `/bin/typst-renderer healthcheck` (exit code `0`/`1`, 
 | `LOG_LEVEL`, `LOG_FORMAT` | `debug`/`info`/`warn`/`error`; `text` for human-readable output | `info`, JSON |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` (and related `OTEL_*`) | OTLP/HTTP export of traces and metrics; without an endpoint metrics are a no-op | unset |
 
-## Derived images and vendored packages
+## Packages, plugins and fonts
 
-The base image ships empty `/packages` and `/fonts` directories. Templates that import packages
-need them vendored there:
+The base image ships empty `/packages` and `/fonts` directories. Typst reads packages only from
+`/packages` (`--package-path`, never downloaded) and additional fonts only from `/fonts`
+(`--font-path`; system fonts are ignored, Typst's embedded default fonts stay available). Fonts in
+the render bundle are **not** picked up; templates select them by family name
+(`#set text(font: "...")`).
+
+`/packages` uses Typst's local package layout (`<namespace>/<name>/<version>/`), e.g.
+`preview/cetz/0.4.2/` for a vendored `@preview/cetz:0.4.2` or `local/letterhead/1.0.0/` for
+`@local/letterhead:1.0.0`.
+
+### Plugins
+
+A [WebAssembly plugin](https://typst.app/docs/reference/foundations/plugin/) is loaded from a path
+relative to the calling file and must stay inside the render bundle (`--root`) or inside the package
+that loads it -- anything else fails with `path ... would escape the project root`. A plugin that is
+not part of every request therefore has to be wrapped in a package:
+
+```
+/packages/local/barcode/0.1.0/
+├── typst.toml    # [package] name = "barcode", version = "0.1.0", entrypoint = "lib.typ"
+├── lib.typ       # #let p = plugin("barcode.wasm")  + the Typst functions around it
+└── barcode.wasm
+```
+
+Templates then use `#import "@local/barcode:0.1.0": ...`.
+
+### Derived images
+
+Bake packages and fonts into an image built on top of the renderer:
 
 ```dockerfile
 FROM ghcr.io/mache-vermietung/typst-renderer:v1.0.0
 COPY packages /packages
+COPY fonts /fonts
 ```
 
-`/packages` uses Typst's local package layout (`<namespace>/<name>/<version>/`).
+### Mounting at runtime (Kubernetes image volumes)
+
+Alternatively ship packages and fonts as separate OCI images and mount them as
+[image volumes](https://kubernetes.io/docs/concepts/storage/volumes/#image) (needs the `ImageVolume`
+feature on the cluster and a container runtime that supports it). Renderer, packages and fonts are then versioned
+independently and no image has to be rebuilt per renderer release. The volume replaces the whole
+directory, so the content belongs at the image root:
+
+```dockerfile
+FROM scratch
+COPY packages/ /
+```
+
+With the Helm chart: `extraVolumes`/`extraVolumeMounts`, see the
+[chart README](./charts/typst-renderer/README.md#packages-and-fonts). Docker/Compose: a read-only
+bind mount or named volume to `/packages` and `/fonts` works the same way.
 
 ## Using the Go module
 
